@@ -1,0 +1,134 @@
+package com.example.Airbnb.repositories.reads;
+
+import com.example.Airbnb.models.readModels.AirbnbReadModel;
+import com.example.Airbnb.models.readModels.AvailabilityReadModel;
+import com.example.Airbnb.models.readModels.BookingReadModel;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+
+import java.security.Key;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@Repository
+@RequiredArgsConstructor
+public class RedisReadRepository {
+
+    public static final String AIRBNB_KEY_PREFIX = "airbnb:";
+    public static final String BOOKING_KEY_PREFIX = "booking:";
+    public static final String AVAILABILITY_KEY_PREFIX = "availability:";
+
+    private final RedisTemplate<String,String> redisTemplate;
+    private final ObjectMapper objectMapper;
+
+    public AirbnbReadModel findAirbnbById(Long id){
+        String key = AIRBNB_KEY_PREFIX + id;
+
+        String value = redisTemplate.opsForValue().get(key);
+
+        if(value == null){
+            return null;
+        }
+
+        try{
+            return objectMapper.readValue(value, AirbnbReadModel.class);
+        } catch (JacksonException e) {
+            throw new RuntimeException("Failed to parse Airbnb read model from Redis", e);
+        }
+    }
+
+    public List<AirbnbReadModel> findAllAirbnb(){
+        Set<String> keys = redisTemplate.keys(AIRBNB_KEY_PREFIX +"*");
+
+        if(keys == null || keys.isEmpty()){
+            return List.of();
+        }
+
+        return keys.stream()
+                .map(key -> {
+                            String value = redisTemplate.opsForValue().get(key);
+
+                            if (value == null){
+                                return null;
+                            }
+
+                            try{
+                                return objectMapper.readValue(value, AirbnbReadModel.class);
+                            } catch (JacksonException e) {
+                                throw new RuntimeException("Failed to parse Airbnb read model from Redis",e);
+                            }
+                        }
+
+                ).filter(airbnb -> airbnb != null)
+                .collect(Collectors.toList());
+    }
+
+
+    public BookingReadModel findBookingById(Long id){
+        String key = BOOKING_KEY_PREFIX +id;
+
+        String value = redisTemplate.opsForValue().get(key);
+
+        if(value == null){
+            return null;
+        }
+
+        try{
+            return objectMapper.readValue(value, BookingReadModel.class);
+        } catch (JacksonException e) {
+            throw new RuntimeException("Failed to parse Booking read model from Redis",e);
+        }
+    }
+
+    public AvailabilityReadModel findAvailabilityById(Long id){
+        String key = AVAILABILITY_KEY_PREFIX + id;
+
+        String value = redisTemplate.opsForValue().get(key);
+
+        if(value == null){
+            return null;
+        }
+
+        try{
+            return objectMapper.readValue(value, AvailabilityReadModel.class);
+        } catch (JacksonException e) {
+            throw new RuntimeException("Failed to parse Availability read model from Redis",e);
+        }
+    }
+
+    public BookingReadModel findBookingByIdempotencyKey(String idempotencyKey){
+        Set<String> bookingKeys = redisTemplate.keys(BOOKING_KEY_PREFIX + "*");
+
+        if(bookingKeys == null || bookingKeys.isEmpty()){
+            return null;
+        }
+
+        return bookingKeys.stream()
+                .map( key -> {
+                   String value = redisTemplate.opsForValue().get(key);
+
+                   if(value == null || value.isEmpty()){
+                       return null;
+                   }
+
+                   try{
+                       BookingReadModel bookingReadModel = objectMapper.readValue(value,BookingReadModel.class);
+                       if(idempotencyKey.equals(bookingReadModel.getIdempotencyKey())){
+                           return bookingReadModel;
+                       }
+                   }catch (JacksonException e){
+                       throw new RuntimeException("Failed to parse Booking read model from Redis", e);
+                   }
+                   return null;
+                }).filter(booking -> booking != null)
+                .findFirst()
+                .orElse(null);
+
+
+    }
+
+}
